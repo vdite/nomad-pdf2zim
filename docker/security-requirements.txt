@@ -1,0 +1,16 @@
+# Security updates on top of the official nautilus 1.2.1 image (built in 2024).
+# DockAngel/Trivy flagged these; the selftest at image build checks nautilus still works.
+pip>=25
+setuptools>=78.1.1
+wheel>=0.46.2
+brotli>=1.2.1           # CVE-2026-111497 (KEV)
+certifi>=2026.10.18
+pillow>=13.0
+urllib3>=2.6.3
+soupsieve>=2.8.4
+yt-dlp>=2026.6.9
+requests>=2.32.4
+idna>=3.7
+# Deliberately above the pins of nautilus/zimscraperlib (pip reports them, nothing breaks):
+jinja2>=3.1.6,<3.2      # nautiluszim pins 3.1.4
+lxml>=6.1,<7            # zimscraperlib pins <6, uses it only through BeautifulSoup

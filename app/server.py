@@ -29,7 +29,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 from waitress import serve
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 ZIM_DIR = Path(os.environ.get("ZIM_DIR", "/zim"))
 WORK_DIR = Path(os.environ.get("WORK_DIR", "/work"))

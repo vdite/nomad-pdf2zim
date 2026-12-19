@@ -9,8 +9,21 @@ ENV PYTHONUNBUFFERED=1 \
     PORT=8000 \
     LANGUAGE=en
 
-COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+# The base image is from 2024: bring Debian up to date and drop Node.js 12 + npm,
+# which nautilus only needs to build its own package, not at runtime.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules /usr/local/include/node /usr/local/share/doc/node \
+           /usr/local/share/man/man1/node.1 /usr/local/share/systemtap \
+           /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/handlebars \
+           /usr/local/CHANGELOG.md /usr/local/README.md /usr/local/LICENSE \
+ && ! command -v node
+
+COPY requirements.txt docker/security-requirements.txt /tmp/
+RUN pip install --no-cache-dir -U -r /tmp/security-requirements.txt \
+ && pip install --no-cache-dir -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt /tmp/security-requirements.txt
 
 # Fix unescaped title/description in nautilus' init.js (a quote broke the ZIM's document list)
 COPY docker/patch_nautilus.py /tmp/patch_nautilus.py
@@ -22,8 +35,11 @@ COPY locale/de/LC_MESSAGES/messages.po /tmp/messages.po
 RUN NAUT_DIR="$(python -c 'import nautiluszim, os; print(os.path.dirname(nautiluszim.__file__))')" \
  && mkdir -p "$NAUT_DIR/locale/de/LC_MESSAGES" \
  && pybabel compile -i /tmp/messages.po -o "$NAUT_DIR/locale/de/LC_MESSAGES/messages.mo" \
- && rm /tmp/messages.po \
- && python -c "import nautiluszim.scraper"  # smoke test: all runtime deps present
+ && rm /tmp/messages.po
+
+# Real nautilus run: fails the build if an update above broke something
+COPY docker/selftest.py /tmp/selftest.py
+RUN python /tmp/selftest.py && rm /tmp/selftest.py
 
 WORKDIR /app
 COPY app/ /app/

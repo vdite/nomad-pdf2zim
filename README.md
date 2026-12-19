@@ -59,6 +59,8 @@ All optional, set them in `.env` (see [.env.example](.env.example)):
 
 The image is based on the official `ghcr.io/openzim/nautilus` image. The `nautiluszim` package on PyPI lacks the JavaScript and CSS files of the ZIM interface, so ZIMs built with it are broken. The build also fixes a bug in nautilus 1.2.1's template: a quote in the title or description (`Monitor 27"`) produced invalid JavaScript and an empty document list ([docker/patch_nautilus.py](docker/patch_nautilus.py)).
 
+The nautilus image dates from 2024, so the build also hardens it: Debian packages are brought up to date, the Node.js 12 runtime (which nautilus only needs to build itself) is removed, and vulnerable Python packages are updated, two of them beyond the versions nautilus pins ([docker/security-requirements.txt](docker/security-requirements.txt)). A real nautilus run during the image build ([docker/selftest.py](docker/selftest.py)) makes sure none of these updates broke it.
+
 ## Good to know
 
 - The search inside the ZIM covers titles and authors, **not** the text inside the PDFs.
