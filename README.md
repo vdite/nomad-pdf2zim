@@ -55,7 +55,7 @@ All optional, set them in `.env` (see [.env.example](.env.example)):
 3. The ZIM is copied into NOMAD's zim folder under a temporary name and then renamed, so Kiwix never sees a half-written file.
 4. `POST /api/zim/rescan-library` on NOMAD rebuilds `kiwix-library.xml`. Kiwix runs with `--monitorLibrary` and picks up the change on its own.
 
-The image is based on the official `ghcr.io/openzim/nautilus` image. The `nautiluszim` package on PyPI lacks the JavaScript and CSS files of the ZIM interface, so ZIMs built with it are broken.
+The image is based on the official `ghcr.io/openzim/nautilus` image. The `nautiluszim` package on PyPI lacks the JavaScript and CSS files of the ZIM interface, so ZIMs built with it are broken. The build also fixes a bug in nautilus 1.2.1's template: a quote in the title or description (`Monitor 27"`) produced invalid JavaScript and an empty document list ([docker/patch_nautilus.py](docker/patch_nautilus.py)).
 
 ## Good to know
 

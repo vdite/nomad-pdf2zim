@@ -1,4 +1,5 @@
-"""Tests without nautilus: helpers, validation, the upload archive and both UI languages.
+"""Tests without nautilus: helpers, validation, the upload archive, the build step (nautilus mocked),
+the init.js template patch and both UI languages.
 
 Run: python -m unittest discover -s tests -v
 """
@@ -13,11 +14,17 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
+
+import jinja2
 
 TMP = Path(tempfile.mkdtemp(prefix="pdf2zim-test-"))
 os.environ.update(ZIM_DIR=str(TMP / "zim"), WORK_DIR=str(TMP / "work"), NOMAD_URL="", LANGUAGE="en")
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "app"))
+sys.path.insert(0, str(ROOT / "docker"))
 
+import patch_nautilus  # noqa: E402
 import server  # noqa: E402
 
 PDF = b"%PDF-1.4\n%test\n"
@@ -103,6 +110,34 @@ class AppTests(unittest.TestCase):
         self.assertEqual([e["title"] for e in collection], ["Alpha", "My Fridge manual", "Zeta drill"])
         self.assertEqual(collection[2], {"title": "Zeta drill", "authors": "Bosch", "description": "", "files": ["drill.pdf"]})
 
+    def test_same_title_twice_at_once(self):
+        """A second upload with the same title, arriving while the first is still being received, is refused."""
+        second = {}
+        copy = shutil.copyfileobj
+
+        def slow_copy(src, dst, *args):
+            if not second:
+                second["started"] = True
+                second["response"] = post(self.client, {"title": "Race", "language": "deu"}, [("b.pdf", PDF)])
+            return copy(src, dst, *args)
+
+        with mock.patch.object(server.shutil, "copyfileobj", slow_copy):
+            first = post(self.client, {"title": "Race", "language": "deu"}, [("a.pdf", PDF)])
+        self.assertEqual(first.status_code, 201, first.json)
+        self.assertEqual(second["response"].status_code, 409)
+        self.assertEqual(server.reserved, set())
+        # once the first job exists, it blocks the name too
+        self.assertEqual(post(self.client, {"title": "Race", "language": "deu", "replace": True}, [("c.pdf", PDF)]).status_code, 409)
+
+    def test_failed_upload_releases_name(self):
+        before = set((server.WORK_DIR / "jobs").glob("*"))
+        with mock.patch.object(server.shutil, "copyfileobj", side_effect=OSError("disk full")):
+            r = post(self.client, {"title": "Broken", "language": "deu"}, [("a.pdf", PDF)])
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(set((server.WORK_DIR / "jobs").glob("*")), before)  # half-written job folder removed
+        self.assertEqual(server.reserved, set())
+        self.assertEqual(post(self.client, {"title": "Broken", "language": "deu"}, [("a.pdf", PDF)]).status_code, 201)
+
     def test_existing_zim_needs_replace(self):
         r = post(self.client, {"title": "Twice", "language": "deu"}, [("a.pdf", PDF)])
         (server.ZIM_DIR / r.json["zim_file"]).write_bytes(b"zim")
@@ -121,6 +156,73 @@ class AppTests(unittest.TestCase):
         names = [z["file"] for z in self.client.get("/api/zims").json]
         self.assertIn("pdf_de_test_2026-12.zim", names)
         self.assertNotIn("wikipedia_de_all_2026-12.zim", names)
+
+
+class BuildTests(unittest.TestCase):
+    """build() with nautilus replaced by a fake that just writes the output file."""
+
+    def setUp(self):
+        server.set_language("en")
+        server.ZIM_DIR.mkdir(parents=True, exist_ok=True)
+        server.jobs.clear()
+        self.calls = []
+
+    def fake_popen(self, cmd, cwd, env, **_kwargs):
+        self.calls.append((cmd, env))
+        args = dict(zip(cmd[1::2], cmd[2::2]))
+        Path(args["--output"]).mkdir(parents=True, exist_ok=True)
+        (Path(args["--output"]) / args["--zim-file"]).write_bytes(b"new zim")
+        return mock.Mock(stdout=io.StringIO("all done!\n"), wait=mock.Mock(return_value=0))
+
+    def make_job(self, title, description, replace=False):
+        client = server.app.test_client()
+        r = post(client, {"title": title, "description": description, "language": "deu", "replace": replace}, [("a.pdf", PDF)])
+        self.assertEqual(r.status_code, 201, r.json)
+        return server.jobs[r.json["id"]]
+
+    def test_about_page_is_escaped_and_language_env_dropped(self):
+        job = self.make_job('Monitor 27"', 'Die "Pro" Serie <b>fett</b>')
+        with mock.patch.object(server.subprocess, "Popen", self.fake_popen), mock.patch.dict(os.environ, LANGUAGE="de"):
+            server.build(job)
+        cmd, env = self.calls[0]
+        about = Path(cmd[cmd.index("--about") + 1]).read_text()
+        self.assertEqual(about, "<p>Die &quot;Pro&quot; Serie &lt;b&gt;fett&lt;/b&gt;</p>")
+        self.assertEqual(cmd[cmd.index("--title") + 1], 'Monitor 27"')
+        self.assertNotIn("LANGUAGE", env)
+        self.assertEqual((server.ZIM_DIR / job["zim_file"]).read_bytes(), b"new zim")
+        self.assertEqual(job["status"], "done")
+
+    def test_build_does_not_overwrite_without_replace(self):
+        job = self.make_job("Appeared meanwhile", "")
+        (server.ZIM_DIR / job["zim_file"]).write_bytes(b"old zim")
+        with mock.patch.object(server.subprocess, "Popen", self.fake_popen):
+            with self.assertRaises(RuntimeError):
+                server.build(job)
+        self.assertEqual((server.ZIM_DIR / job["zim_file"]).read_bytes(), b"old zim")
+
+
+class PatchNautilusTests(unittest.TestCase):
+    # The two lines of nautilus 1.2.1's templates/init.js this patch is about
+    UPSTREAM = 'var o = {\n        title: "{{ title|safe }}",\n        description: "{{ description|safe }}",\n};\n'
+
+    def render(self, template, **values):
+        return jinja2.Environment(autoescape=True).from_string(template).render(**values)
+
+    def test_upstream_breaks_on_quotes(self):
+        js = self.render(self.UPSTREAM, title='Monitor 27"', description="x")
+        self.assertIn('title: "Monitor 27"",', js)
+
+    def test_patched_template_gives_valid_strings(self):
+        patched = patch_nautilus.patch(self.UPSTREAM)
+        title, description = 'Monitor 27" </script> \\ \'x\'', 'Die "Pro" Serie\nneu'
+        js = self.render(patched, title=title, description=description)
+        values = re.findall(r"(?:title|description): (.*),", js)
+        self.assertEqual([json.loads(v) for v in values], [title, description])
+        self.assertNotIn("</script>", js)
+
+    def test_changed_upstream_template_is_refused(self):
+        with self.assertRaises(ValueError):
+            patch_nautilus.patch("title: {{ title }},")
 
 
 def tearDownModule():

@@ -8,6 +8,7 @@ switched for the whole app with LANGUAGE=de|en.
 """
 
 import datetime
+import html
 import json
 import os
 import queue
@@ -28,7 +29,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 from waitress import serve
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 ZIM_DIR = Path(os.environ.get("ZIM_DIR", "/zim"))
 WORK_DIR = Path(os.environ.get("WORK_DIR", "/work"))
@@ -91,6 +92,7 @@ app.jinja_env.globals["tr"] = tr
 
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
+reserved: set[str] = set()  # ZIM file names of uploads still being received (guarded by jobs_lock)
 job_queue: "queue.Queue[str]" = queue.Queue()
 
 
@@ -166,9 +168,12 @@ def build(job: dict) -> None:
     jdir = WORK_DIR / "jobs" / job["id"]
     out_dir = jdir / "out"
     a = job["args"]
+    about = jdir / "about.html"
+    about.write_text(f"<p>{html.escape(a['description'])}</p>", encoding="utf-8")
     cmd = [
         "nautiluszim",
         "--archive", str(jdir / "content.zip"),
+        "--about", str(about),
         "--name", a["name"],
         "--title", job["title"],
         "--description", a["description"],
@@ -197,6 +202,9 @@ def build(job: dict) -> None:
     built = out_dir / job["zim_file"]
     target = ZIM_DIR / job["zim_file"]
     part = ZIM_DIR / f".{job['zim_file']}.part"
+    if target.exists() and not a["replace"]:
+        raise RuntimeError(tr(f"{target.name} gibt es inzwischen schon und wurde nicht überschrieben.",
+                              f"{target.name} exists by now and was not overwritten."))
     set_status(job, "running", tr("Kopiere die ZIM in die Kiwix-Bibliothek …",
                                   "Copying the ZIM into the Kiwix library …"))
     shutil.copyfile(built, part)
@@ -326,13 +334,18 @@ def create_job():
 
     name = f"{ZIM_PREFIX}{languages[language][1]}_{slugify(title)}"
     zim_file = f"{name}_{datetime.date.today():%Y-%m}.zim"
+    # Check and reserve the file name in one step, so two uploads with the same title can't both pass
     with jobs_lock:
-        busy = any(
+        busy = zim_file in reserved or any(
             j["zim_file"] == zim_file and j["status"] in ("queued", "running") for j in jobs.values()
         )
+        exists = (ZIM_DIR / zim_file).exists()
+        if not busy and (replace or not exists):
+            reserved.add(zim_file)
     if busy:
-        return error(tr(f"{zim_file} wird gerade schon gebaut.", f"{zim_file} is already being built."), 409)
-    if (ZIM_DIR / zim_file).exists() and not replace:
+        return error(tr(f"{zim_file} wird gerade schon hochgeladen oder gebaut.",
+                        f"{zim_file} is already being uploaded or built."), 409)
+    if exists and not replace:
         return error(tr(
             f"{zim_file} gibt es schon. Anderen Titel wählen oder „Vorhandene ZIM ersetzen“ anhaken.",
             f"{zim_file} already exists. Choose another title or tick “Replace existing ZIM”.",
@@ -340,11 +353,11 @@ def create_job():
 
     job_id = uuid.uuid4().hex[:12]
     jdir = WORK_DIR / "jobs" / job_id
-    jdir.mkdir(parents=True)
     items = meta.get("items") if isinstance(meta.get("items"), list) else []
     used = {"collection.json", "about.html"}
     collection = []
     try:
+        jdir.mkdir(parents=True)
         with zipfile.ZipFile(jdir / "content.zip", "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
             for i, upload in enumerate(uploads):
                 info = items[i] if i < len(items) and isinstance(items[i], dict) else {}
@@ -361,6 +374,8 @@ def create_job():
             zf.writestr("collection.json", json.dumps(collection, ensure_ascii=False, indent=1))
     except Exception:
         shutil.rmtree(jdir, ignore_errors=True)
+        with jobs_lock:
+            reserved.discard(zim_file)
         raise
 
     job = {
@@ -374,10 +389,12 @@ def create_job():
         "finished": None,
         "size": None,
         "log": deque(maxlen=300),
-        "args": {"name": name, "description": description, "language": language, "creator": creator},
+        "args": {"name": name, "description": description, "language": language, "creator": creator,
+                 "replace": replace},
     }
     with jobs_lock:
-        jobs[job_id] = job
+        jobs[job_id] = job  # from here on the job itself blocks the name
+        reserved.discard(zim_file)
     prune_jobs()
     job_queue.put(job_id)
     return jsonify(public_job(job)), 201
