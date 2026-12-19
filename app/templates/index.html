@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="{{ ui_lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF → ZIM</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M9 7h10l5 5v13H9z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f5f2; --card: #ffffff; --text: #1d2420; --muted: #5d6b63; --line: #dde2dc;
+    --accent: #2f6f5e; --accent-text: #ffffff; --soft: #e7f0ec; --danger: #b23b3b; --warn: #9a6a00;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141816; --card: #1c211f; --text: #e6ebe8; --muted: #98a59e; --line: #2e3632;
+      --accent: #5fb39a; --accent-text: #0f1513; --soft: #22302b; --danger: #e07a7a; --warn: #e0b04a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; }
+  h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -.01em; }
+  h2 { margin: 0 0 14px; font-size: 17px; }
+  p.lead { margin: 0; color: var(--muted); max-width: 560px; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 18px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--accent); background: var(--accent);
+    color: var(--accent-text); border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  .btn.secondary { background: transparent; color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.small { padding: 4px 10px; font-size: 13px; font-weight: 500; }
+  #drop { border: 2px dashed var(--line); border-radius: var(--radius); padding: 30px 16px; text-align: center; cursor: pointer;
+    color: var(--muted); transition: border-color .15s, background .15s; }
+  #drop.over, #drop:hover { border-color: var(--accent); background: var(--soft); }
+  #drop strong { color: var(--text); }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 4px 6px; }
+  td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.file { font-size: 13px; color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.num { font-size: 13px; color: var(--muted); white-space: nowrap; text-align: right; }
+  input[type=text], select { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 9px; }
+  input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  td input[type=text] { padding: 5px 8px; }
+  .x { background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px; }
+  .x:hover { color: var(--danger); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin-top: 18px; }
+  .grid .wide { grid-column: 1 / -1; }
+  label.field { display: block; font-size: 13px; font-weight: 600; }
+  label.field span.hint { font-weight: 400; color: var(--muted); }
+  label.field input, label.field select { margin-top: 4px; font-weight: 400; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  .actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+  .msg { font-size: 14px; }
+  .msg.err { color: var(--danger); }
+  progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accent); }
+  .job { border-top: 1px solid var(--line); padding: 12px 0; }
+  .job:first-child { border-top: 0; padding-top: 0; }
+  .job-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .job-title { font-weight: 600; }
+  .job-file { font-size: 13px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+  .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--soft); color: var(--accent); }
+  .badge.error { color: var(--danger); }
+  .badge.queued { color: var(--warn); }
+  .job-msg { font-size: 14px; margin-top: 4px; }
+  .job-links { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  details { margin-top: 6px; font-size: 13px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 10px; max-height: 260px; overflow: auto;
+    font-size: 12px; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; }
+  .zim { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .zim:first-child { border-top: 0; padding-top: 0; }
+  .empty { color: var(--muted); font-size: 14px; margin: 0; }
+  .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 4px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  footer a { color: inherit; }
+  .hidden { display: none !important; }
+  @media (max-width: 640px) {
+    header { flex-direction: column; }
+    .grid { grid-template-columns: 1fr; }
+    td.file, th.file { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>PDF → ZIM</h1>
+      <p class="lead">{{ tr("PDFs hochladen, Titel eingeben, bauen. Die fertige Sammlung erscheint automatisch in Kiwix.", "Upload PDFs, enter a title, build. The finished collection shows up in Kiwix automatically.") }}</p>
+    </div>
+    <a class="btn secondary" id="kiwix-link" href="#" target="_blank" rel="noopener">{{ tr("Kiwix öffnen", "Open Kiwix") }} ↗</a>
+  </header>
+
+  <section class="card">
+    <h2>1. {{ tr("Dokumente", "Documents") }}</h2>
+    <div id="drop" tabindex="0" role="button">
+      <strong>{{ tr("PDFs hierher ziehen", "Drop PDFs here") }}</strong> {{ tr("oder klicken zum Auswählen", "or click to choose") }}<br>
+      <small>{{ tr("Auch EPUB und andere Dokumente gehen. Limit pro Upload", "EPUB and other documents work too. Limit per upload") }}: {{ '%g' % max_upload_gb }} GB</small>
+    </div>
+    <input type="file" id="picker" multiple accept=".pdf,application/pdf,.epub,application/epub+zip" class="hidden">
+    <table id="files" class="hidden">
+      <thead><tr><th class="file">{{ tr("Datei", "File") }}</th><th>{{ tr("Titel in Kiwix", "Title in Kiwix") }}</th><th>{{ tr("Autor", "Author") }} <span style="text-transform:none">(optional)</span></th><th></th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <h2 style="margin-top:22px">2. {{ tr("Sammlung", "Collection") }}</h2>
+    <div class="grid">
+      <label class="field">{{ tr("Titel", "Title") }} <span class="hint">(max. {{ max_title }} {{ tr("Zeichen", "characters") }})</span>
+        <input type="text" id="title" maxlength="{{ max_title }}" placeholder="{{ tr("z. B. Bedienungsanleitungen", "e.g. User manuals") }}">
+      </label>
+      <label class="field">{{ tr("Sprache", "Language") }}
+        <select id="language">
+          {% for code, (label, _short) in languages.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field wide">{{ tr("Kurzbeschreibung", "Short description") }} <span class="hint">(optional, max. {{ max_description }} {{ tr("Zeichen", "characters") }})</span>
+        <input type="text" id="description" maxlength="{{ max_description }}" placeholder="{{ tr("z. B. Handbücher für Werkzeug und Haushaltsgeräte", "e.g. Manuals for tools and home appliances") }}">
+      </label>
+      <label class="field">{{ tr("Ersteller", "Creator") }} <span class="hint">(optional)</span>
+        <input type="text" id="creator" maxlength="100" placeholder="{{ tr("z. B. dein Name", "e.g. your name") }}">
+      </label>
+      <label class="check" style="align-self:end;padding-bottom:8px">
+        <input type="checkbox" id="replace"> {{ tr("Vorhandene ZIM mit gleichem Namen ersetzen", "Replace existing ZIM with the same name") }}
+      </label>
+    </div>
+
+    <div class="actions">
+      <span class="msg" id="msg"></span>
+      <button class="btn" id="submit" disabled>{{ tr("ZIM bauen", "Build ZIM") }}</button>
+    </div>
+    <progress id="progress" class="hidden" max="100" value="0"></progress>
+  </section>
+
+  <section class="card" id="jobs-card">
+    <h2>{{ tr("Aufträge", "Jobs") }}</h2>
+    <div id="jobs"><p class="empty">{{ tr("Noch nichts gebaut.", "Nothing built yet.") }}</p></div>
+  </section>
+
+  <section class="card">
+    <h2>{{ tr("Vorhandene PDF-Sammlungen", "Existing PDF collections") }}</h2>
+    <div id="zims"><p class="empty">{{ tr("Noch keine.", "None yet.") }}</p></div>
+  </section>
+  <footer>nomad-pdf2zim {{ version }} · <a href="https://github.com/vdite/nomad-pdf2zim" target="_blank" rel="noopener">GitHub</a> · {{ tr("mit", "powered by") }} <a href="https://github.com/openzim/nautilus" target="_blank" rel="noopener">openZIM nautilus</a></footer>
+</main>
+
+<script>
+(() => {
+  const KIWIX = `${location.protocol}//${location.hostname}:{{ kiwix_port }}`;
+  const T = {{ {
+    "document": tr("Dokument", "Document"),
+    "remove": tr("Entfernen", "Remove"),
+    "uploading": tr("Lade hoch …", "Uploading …"),
+    "uploaded": tr("Upload fertig, bereite vor …", "Upload complete, preparing …"),
+    "created": tr("Auftrag angelegt", "Job created"),
+    "error": tr("Fehler", "Error"),
+    "disconnected": tr("Verbindung abgebrochen.", "Connection lost."),
+    "queued": tr("wartet", "queued"),
+    "running": tr("läuft", "running"),
+    "done": tr("fertig", "done"),
+    "failed": tr("Fehler", "failed"),
+    "open": tr("In Kiwix öffnen", "Open in Kiwix"),
+    "download": tr("Herunterladen", "Download"),
+    "nothing": tr("Noch nichts gebaut.", "Nothing built yet."),
+    "none": tr("Noch keine.", "None yet."),
+    "log": tr("Log anzeigen", "Show log"),
+    "file": tr("Datei", "file"),
+    "files": tr("Dateien", "files"),
+  }|tojson }};
+  const LOCALE = {{ ui_lang|tojson }};
+  const $ = (id) => document.getElementById(id);
+  const state = { files: [], uploading: false };
+  $("kiwix-link").href = KIWIX + "/";
+
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    children.flat().forEach((c) => c != null && node.append(c));
+    return node;
+  };
+  const fmtSize = (b) => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(1) + " GB"
+    : b >= 1024 ** 2 ? (b / 1024 ** 2).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+  const titleFromName = (name) => name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim() || T.document;
+  const stem = (zim) => zim.replace(/\.zim$/, "");
+
+  // --- file selection ---------------------------------------------------------
+  const drop = $("drop"), picker = $("picker");
+  drop.addEventListener("click", () => picker.click());
+  drop.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && picker.click());
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
+  picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
+
+  function addFiles(list) {
+    for (const file of list) {
+      if (state.files.some((f) => f.file.name === file.name && f.file.size === file.size)) continue;
+      state.files.push({ file, title: titleFromName(file.name), author: "" });
+    }
+    renderFiles();
+  }
+
+  function renderFiles() {
+    const tbody = $("files").querySelector("tbody");
+    tbody.replaceChildren(...state.files.map((f, i) => el("tr", {},
+      el("td", { className: "file", title: f.file.name, textContent: f.file.name }),
+      el("td", {}, el("input", { type: "text", value: f.title, oninput: (e) => (f.title = e.target.value) })),
+      el("td", {}, el("input", { type: "text", value: f.author, oninput: (e) => (f.author = e.target.value) })),
+      el("td", { className: "num", textContent: fmtSize(f.file.size) }),
+      el("td", {}, el("button", { className: "x", title: T.remove, textContent: "×",
+        onclick: () => { state.files.splice(i, 1); renderFiles(); } })),
+    )));
+    $("files").classList.toggle("hidden", !state.files.length);
+    updateSubmit();
+  }
+
+  function updateSubmit() {
+    $("submit").disabled = state.uploading || !state.files.length || !$("title").value.trim();
+  }
+  $("title").addEventListener("input", updateSubmit);
+
+  function setMsg(text, isError = false) {
+    $("msg").textContent = text;
+    $("msg").className = "msg" + (isError ? " err" : "");
+  }
+
+  // --- submit -------------------------------------------------------------------
+  $("submit").addEventListener("click", () => {
+    const meta = {
+      title: $("title").value.trim(),
+      description: $("description").value.trim(),
+      language: $("language").value,
+      creator: $("creator").value.trim(),
+      replace: $("replace").checked,
+      items: state.files.map((f) => ({ title: f.title.trim(), author: f.author.trim() })),
+    };
+    const form = new FormData();
+    form.append("meta", JSON.stringify(meta));
+    state.files.forEach((f) => form.append("files", f.file, f.file.name));
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "api/jobs");
+    state.uploading = true; updateSubmit();
+    $("progress").classList.remove("hidden"); $("progress").value = 0;
+    setMsg(T.uploading);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const pct = Math.round((e.loaded / e.total) * 100);
+      $("progress").value = pct;
+      setMsg(pct < 100 ? `${T.uploading} ${pct} %` : T.uploaded);
+    };
+    xhr.onload = () => {
+      state.uploading = false;
+      $("progress").classList.add("hidden");
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status === 201) {
+        setMsg(`${T.created}: ${data.zim_file}`);
+        state.files = []; renderFiles();
+        ["title", "description"].forEach((id) => ($(id).value = ""));
+        $("replace").checked = false;
+        refresh();
+      } else {
+        setMsg(data.error || `${T.error} (HTTP ${xhr.status})`, true);
+      }
+      updateSubmit();
+    };
+    xhr.onerror = () => {
+      state.uploading = false; $("progress").classList.add("hidden");
+      setMsg(T.disconnected, true); updateSubmit();
+    };
+    xhr.send(form);
+  });
+
+  // --- jobs & existing ZIMs -----------------------------------------------------
+  const STATUS = { queued: T.queued, running: T.running, done: T.done, error: T.failed };
+  const openLinks = (zim) => el("div", { className: "job-links" },
+    el("a", { className: "btn small", href: `${KIWIX}/viewer#${stem(zim)}`, target: "_blank", rel: "noopener", textContent: `${T.open} ↗` }),
+    el("a", { className: "btn small secondary", href: `download/${encodeURIComponent(zim)}`, textContent: T.download }));
+  const openDetails = new Set();
+
+  function renderJobs(jobs) {
+    if (!jobs.length) return $("jobs").replaceChildren(el("p", { className: "empty", textContent: T.nothing }));
+    $("jobs").replaceChildren(...jobs.map((j) => {
+      const active = j.status === "queued" || j.status === "running";
+      const details = el("details", { open: openDetails.has(j.id),
+        ontoggle: (e) => (e.target.open ? openDetails.add(j.id) : openDetails.delete(j.id)) },
+        el("summary", { textContent: T.log }),
+        el("pre", { textContent: j.log.join("\n") || "–" }));
+      return el("div", { className: "job" },
+        el("div", { className: "job-head" },
+          el("div", {}, el("span", { className: "job-title", textContent: j.title }), " ",
+            el("span", { className: "job-file", textContent: `${j.zim_file} · ${j.files} ${j.files === 1 ? T.file : T.files}` })),
+          el("span", { className: `badge ${j.status}` }, active ? el("span", { className: "spin" }) : null, STATUS[j.status] || j.status)),
+        el("div", { className: "job-msg", textContent: j.message }),
+        j.status === "done" ? openLinks(j.zim_file) : null,
+        details);
+    }));
+    $("jobs").querySelectorAll("details[open] pre").forEach((pre) => (pre.scrollTop = pre.scrollHeight));
+  }
+
+  function renderZims(zims) {
+    if (!zims.length) return $("zims").replaceChildren(el("p", { className: "empty", textContent: T.none }));
+    $("zims").replaceChildren(...zims.map((z) => el("div", { className: "zim" },
+      el("div", {}, el("div", { className: "job-file", textContent: z.file }),
+        el("small", { style: "color:var(--muted)", textContent: `${fmtSize(z.size)} · ${new Date(z.mtime * 1000).toLocaleString(LOCALE)}` })),
+      openLinks(z.file))));
+  }
+
+  let timer = null;
+  async function refresh() {
+    clearTimeout(timer);
+    try {
+      const [jobs, zims] = await Promise.all([fetch("api/jobs").then((r) => r.json()), fetch("api/zims").then((r) => r.json())]);
+      renderJobs(jobs); renderZims(zims);
+      const busy = jobs.some((j) => j.status === "queued" || j.status === "running");
+      timer = setTimeout(refresh, busy ? 1500 : 15000);
+    } catch (_) {
+      timer = setTimeout(refresh, 5000);
+    }
+  }
+  refresh();
+})();
+</script>
+</body>
+</html>

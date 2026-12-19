@@ -1,0 +1,14 @@
+work/
+.env
+.git/
+.github/
+.gitignore
+.claude/
+resumes.*
+*.zim
+**/__pycache__/
+.DS_Store
+docs/
+tests/
+README*.md
+.env.example
