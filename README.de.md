@@ -6,6 +6,8 @@ Aus einem Stapel PDFs eine ZIM-Datei für [Kiwix](https://kiwix.org) machen, dir
 
 Es ist eine kleine Weboberfläche um [openZIM nautilus](https://github.com/openzim/nautilus), das die ZIM baut. nautilus erwartet auf der Kommandozeile ein ZIP-Archiv und eine von Hand geschriebene `collection.json`. Das übernimmt diese App.
 
+Ausführlicher Beitrag mit Hintergrund, Screenshots und Schritt-für-Schritt-Installation: [PDFs in Kiwix: So kommen eigene Ratgeber in die Offline-Bibliothek von Project N.O.M.A.D.](https://mizine.de/homeserver/pdf-in-kiwix/)
+
 - **Drag & Drop**: PDFs (EPUB und andere Dokumente gehen auch). Jedes Dokument bekommt einen Titel (aus dem Dateinamen, änderbar) und optional einen Autor.
 - **Direkt in Kiwix**: Die fertige `.zim` landet im zim-Ordner von NOMAD, danach scannt NOMAD seine Kiwix-Bibliothek neu. Kein Neustart, nichts von Hand kopieren.
 - **In der ZIM**: eine Liste deiner Dokumente mit Suche über Titel und Autoren. Ein Klick öffnet das PDF im Browser.
